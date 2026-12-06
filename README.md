@@ -21,14 +21,15 @@ npm run dist-installer # Installer (benötigt Inno Setup 6, iscc im PATH)
 npm run dist-linux     # Linux-AppImage
 ```
 
-## Code Signing Policy
+## Code signing policy
 
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 [SignPath Foundation](https://signpath.org).
 
 - Signiert werden ausschließlich Builds, die der GitHub-Actions-Workflow
   [`release.yml`](.github/workflows/release.yml) aus dem Quellcode dieses Repositorys erzeugt hat.
-- **Committer, Reviewer und Approver:** Joel Nicolay ([@JoelDigitals](https://github.com/JoelDigitals)).
+- Committers und Reviewers: [JoelDigitals](https://github.com/JoelDigitals)
+- Approvers: [JoelDigitals](https://github.com/JoelDigitals)
 - Jede Release-Signatur wird manuell von einem Approver freigegeben.
 
 ## Datenschutz

@@ -34,7 +34,7 @@ jobs:
       - name: App bauen (unsigniert)
         run: npm run dist-win
 
-      # ── Stufe 1: alle EXE/DLL der App signieren ───────────────────────
+      # ── Stufe 1: JDS Management.exe signieren ───────────────────────
       - name: App-Dateien hochladen (unsigniert)
         id: upload-app
         uses: actions/upload-artifact@v4

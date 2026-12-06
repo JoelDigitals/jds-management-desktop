@@ -1,6 +1,6 @@
 # SignPath Foundation – kostenlose Code-Signatur beantragen
 
-Ziel: `JDS Management.exe`, alle DLLs und der Installer werden mit einem von Microsoft
+Ziel: `JDS Management.exe` und der Installer werden mit einem von Microsoft
 vertrauten Zertifikat signiert. Dann blockt Smart App Control die App nicht mehr.
 Alles kostenlos (nur für Open-Source-Projekte).
 

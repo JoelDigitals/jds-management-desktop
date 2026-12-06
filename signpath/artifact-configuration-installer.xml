@@ -2,7 +2,7 @@
 <!-- In SignPath als Artifact Configuration "installer" anlegen. -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
-    <pe-file path="JDS_Management_Setup_*.exe">
+    <pe-file path="JDS_Management_Setup_*.exe" product-name="JDS Management">
       <authenticode-sign />
     </pe-file>
   </zip-file>
