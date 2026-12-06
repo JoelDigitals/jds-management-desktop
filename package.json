@@ -1,0 +1,30 @@
+{
+  "name": "jds-management",
+  "version": "2.0.2",
+  "description": "JDS Management Desktop Application",
+  "author": "Joel Digitals",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist-win": "electron-packager . \"JDS Management\" --platform=win32 --arch=x64 --out=. --icon=icon.ico --overwrite --ignore=node_modules --ignore=\"JDS Management-win32-x64\" --ignore=JDS_Management_Setup --ignore=zertifikat.pfx --ignore=setup.iss --ignore=wizard-large.bmp --ignore=wizard-small.bmp --ignore=package-lock.json --ignore=dist --ignore=docs --ignore=signpath --ignore=README.md --ignore=license.txt --ignore=\"\\.claude\" --ignore=\"\\.git\" && node_modules\\rcedit\\bin\\rcedit.exe \"JDS Management-win32-x64\\JDS Management.exe\" --set-icon icon.ico",
+    "dist-linux": "electron-builder --linux AppImage",
+    "dist-installer": "iscc setup.iss"
+  },
+  "devDependencies": {
+    "electron": "^42.3.3",
+    "electron-builder": "^26.15.0",
+    "electron-packager": "^17.1.2",
+    "rcedit": "^5.0.2"
+  },
+  "build": {
+    "appId": "com.joeldigitals.jdsmanagement",
+    "productName": "JDS Management",
+    "linux": {
+      "target": "AppImage",
+      "category": "Office",
+      "icon": "logo.png"
+    }
+  },
+  "license": "MIT",
+  "homepage": "https://joel-digitals.de"
+}

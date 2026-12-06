@@ -1,0 +1,18 @@
+# Abhängigkeiten und Build-Ausgaben
+node_modules/
+dist/
+JDS Management-win32-x64/
+*.exe
+*.zip
+*.lnk
+
+# NIEMALS veröffentlichen: private Schlüssel / Zertifikate
+*.pfx
+*.p12
+*.key
+*.pem
+zertifikat*
+
+# Lokale Tools / proprietäre EULA (passt nicht zur MIT-Lizenz)
+.claude/
+license.txt

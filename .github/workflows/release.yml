@@ -1,0 +1,114 @@
+name: Release (Windows, signiert via SignPath)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write   # GitHub Release anlegen
+  actions: read     # von SignPath benötigt (Herkunft des Builds prüfen)
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Version bestimmen
+        id: ver
+        shell: bash
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Abhängigkeiten installieren
+        run: npm ci
+
+      - name: App bauen (unsigniert)
+        run: npm run dist-win
+
+      # ── Stufe 1: alle EXE/DLL der App signieren ───────────────────────
+      - name: App-Dateien hochladen (unsigniert)
+        id: upload-app
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-unsigned
+          path: JDS Management-win32-x64/
+
+      - name: App-Dateien bei SignPath signieren
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: jds-management-desktop
+          signing-policy-slug: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-signing' || 'test-signing' }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.upload-app.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-app
+
+      - name: Signierte Dateien zurückkopieren
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force "JDS Management-win32-x64"
+          Copy-Item -Recurse signed-app "JDS Management-win32-x64"
+
+      # ── Stufe 2: Installer bauen und signieren ────────────────────────
+      - name: Inno Setup installieren
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+          "${env:ProgramFiles(x86)}\Inno Setup 6" | Out-File -Append -Encoding ascii $env:GITHUB_PATH
+
+      - name: Installer bauen
+        run: iscc /DAppVersion=${{ steps.ver.outputs.version }} setup.iss
+
+      - name: Installer hochladen (unsigniert)
+        id: upload-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-unsigned
+          path: JDS_Management_Setup_v${{ steps.ver.outputs.version }}.exe
+
+      - name: Installer bei SignPath signieren
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: jds-management-desktop
+          signing-policy-slug: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-signing' || 'test-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.upload-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      - name: Portable ZIP erzeugen
+        shell: pwsh
+        run: Compress-Archive -Path "JDS Management-win32-x64\*" -DestinationPath "JDS_Management_Portable_v${{ steps.ver.outputs.version }}.zip"
+
+      - name: Signierte Artefakte speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: JDS-Management-signed
+          path: |
+            signed-installer/*.exe
+            JDS_Management_Portable_v*.zip
+
+      - name: GitHub Release veröffentlichen
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            signed-installer/*.exe
+            JDS_Management_Portable_v*.zip
+          generate_release_notes: true

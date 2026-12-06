@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <title>JDS Management</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:     #0e0f12;
+      --surf:   #1a1c23;
+      --surf2:  #22242e;
+      --border: rgba(255,255,255,0.08);
+      --text:   #e8eaf0;
+      --muted:  #4e5268;
+      --sub:    #8b8fa8;
+      --accent: #4f8ef7;
+      --danger: #ff5f57;
+      --warn:   #febc2e;
+      --ok:     #28c840;
+      --bar-h:  40px;
+    }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); font-family: system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased; user-select: none;
+      display: flex; flex-direction: column;
+    }
+
+    /* ── TITLEBAR ── */
+    .titlebar {
+      height: var(--bar-h); min-height: var(--bar-h);
+      background: var(--bg); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; padding: 0 10px; gap: 8px;
+      -webkit-app-region: drag; position: relative; flex-shrink: 0;
+    }
+    .loading-bar {
+      position: absolute; bottom: 0; left: 0; height: 2px;
+      background: var(--accent); width: 0%; opacity: 0;
+      border-radius: 0 1px 1px 0;
+      transition: width 1.2s ease, opacity .3s; pointer-events: none;
+    }
+    .loading-bar.loading { width: 75%; opacity: 1; }
+    .loading-bar.done    { width: 100%; opacity: 0; transition: width .15s, opacity .4s .2s; }
+
+    /* macOS buttons */
+    .win-controls { display: flex; gap: 7px; align-items: center; -webkit-app-region: no-drag; flex-shrink: 0; }
+    .win-btn {
+      width: 13px; height: 13px; border-radius: 50%; border: none; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .win-close { background: #ff5f57; } .win-min { background: #febc2e; } .win-max { background: #28c840; }
+    .win-btn svg { width: 7px; height: 7px; opacity: 1; pointer-events: none; }
+    .win-close svg { stroke: #820005; fill: none; }
+    .win-min   svg { stroke: #7d4d00; fill: none; }
+    .win-max   svg { stroke: #006519; fill: none; }
+
+    /* Nav buttons */
+    .nav-btns { display: flex; gap: 1px; -webkit-app-region: no-drag; flex-shrink: 0; border-left: 1px solid var(--border); padding-left: 8px; }
+    .nav-btn {
+      width: 28px; height: 28px; background: none; border: none; color: var(--sub);
+      cursor: pointer; border-radius: 5px; display: flex; align-items: center; justify-content: center;
+      transition: background .1s, color .1s; -webkit-app-region: no-drag;
+    }
+    .nav-btn:hover { background: rgba(255,255,255,0.07); color: var(--text); }
+    .nav-btn:active { transform: scale(.93); }
+    .nav-btn svg { width: 15px; height: 15px; }
+    .nav-btn.spinning svg { animation: spin .5s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Address bar */
+    .addr-wrap {
+      flex: 1; -webkit-app-region: no-drag;
+      display: flex; align-items: center; background: var(--surf);
+      border: 1px solid var(--border); border-radius: 20px; height: 26px;
+      padding: 0 10px; gap: 6px; transition: border-color .15s; min-width: 0;
+    }
+    .addr-wrap:focus-within { border-color: var(--accent); }
+    .addr-wrap > svg { width: 11px; height: 11px; color: var(--muted); flex-shrink: 0; }
+    #addr-input {
+      flex: 1; background: none; border: none; outline: none; color: var(--text);
+      font-size: 12px; font-family: 'Consolas','Menlo',monospace;
+      caret-color: var(--accent); min-width: 0;
+    }
+    #addr-input::placeholder { color: var(--muted); }
+    .pk-icon-btn {
+      background: none; border: none; cursor: pointer; color: var(--muted);
+      display: flex; align-items: center; justify-content: center; padding: 2px;
+      border-radius: 4px; transition: color .12s; -webkit-app-region: no-drag; flex-shrink: 0;
+    }
+    .pk-icon-btn:hover { color: var(--accent); }
+    .pk-icon-btn.active { color: var(--accent); }
+    .pk-icon-btn svg { width: 13px; height: 13px; }
+
+    /* ── CONTENT ── */
+    .content { flex: 1; position: relative; overflow: hidden; min-height: 0; }
+    webview { width: 100%; height: 100%; display: flex; }
+
+    /* Splash */
+    .splash {
+      position: absolute; inset: 0; background: var(--bg);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; z-index: 10; transition: opacity .3s ease;
+    }
+    .splash.gone { opacity: 0; pointer-events: none; }
+    .splash-logo {
+      width: 48px; height: 48px; border-radius: 13px; background: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: 700; color: #fff; letter-spacing: -.5px;
+    }
+    .splash-spinner {
+      width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.1);
+      border-top-color: var(--accent); border-radius: 50%; animation: spin .65s linear infinite;
+    }
+
+    /* ── 404 / ERROR OVERLAY ── */
+    .e404 {
+      position: absolute; inset: 0; background: var(--bg); z-index: 20;
+      display: flex; align-items: center; justify-content: center;
+      overflow-y: auto; padding: 24px;
+      opacity: 0; pointer-events: none; transition: opacity .25s;
+    }
+    .e404.open { opacity: 1; pointer-events: all; }
+    .e404-inner {
+      width: 100%; max-width: 620px;
+      display: flex; flex-direction: column; gap: 16px;
+    }
+
+    /* Brand header */
+    .e404-brand {
+      display: flex; align-items: center; gap: 12px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    .e404-jd-logo {
+      width: 36px; height: 36px; border-radius: 9px; object-fit: contain;
+      background: var(--surf); border: 1px solid var(--border); padding: 4px;
+    }
+    .e404-jd-wordmark { height: 28px; object-fit: contain; display: block; }
+    .e404-brand-fallback { font-size: 13px; font-weight: 700; color: var(--text); }
+    .e404-brand-sub { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+    /* Main error card */
+    .e404-card {
+      background: var(--surf); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px 22px;
+      display: flex; align-items: center; gap: 20px;
+    }
+    .e404-card-left {
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      flex-shrink: 0;
+    }
+    .e404-jds-logo {
+      width: 52px; height: 52px; border-radius: 12px; object-fit: cover;
+      border: 1px solid var(--border);
+    }
+    .e404-code-wrap { display: flex; align-items: center; gap: 8px; }
+    .e404-code {
+      font-size: 38px; font-weight: 800; letter-spacing: -2px;
+      color: rgba(79,142,247,0.25); line-height: 1;
+    }
+    .e404-code-line { width: 2px; height: 38px; background: var(--border); border-radius: 1px; }
+    .e404-card-right { flex: 1; min-width: 0; }
+    .e404-title { font-size: 17px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+    .e404-sub { font-size: 12px; color: var(--sub); margin-bottom: 10px; }
+    .e404-path {
+      display: inline-block;
+      font-family: 'Consolas','Menlo',monospace; font-size: 11px; color: #f26b6b;
+      background: rgba(242,107,107,0.1); border: 1px solid rgba(242,107,107,0.2);
+      border-radius: 5px; padding: 3px 8px; margin-bottom: 14px;
+    }
+    .e404-actions { display: flex; gap: 7px; }
+    .e404-btn {
+      display: flex; align-items: center; gap: 5px;
+      padding: 7px 14px; border-radius: 7px; border: none; cursor: pointer;
+      font-size: 12px; font-weight: 500; transition: filter .12s;
+    }
+    .e404-btn:hover { filter: brightness(1.12); }
+    .e404-btn-primary { background: var(--accent); color: #fff; }
+    .e404-btn-secondary { background: var(--surf2); color: var(--sub); border: 1px solid var(--border); }
+
+    /* Suggestions */
+    .e404-label { font-size: 10px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: var(--muted); }
+    .e404-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 5px;
+    }
+    .e404-link {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+      background: var(--surf); border: 1px solid var(--border); border-radius: 7px;
+      cursor: pointer; transition: border-color .12s, background .12s;
+    }
+    .e404-link:hover { border-color: var(--accent); background: rgba(79,142,247,0.07); }
+    .e404-link svg { width: 13px; height: 13px; color: var(--muted); flex-shrink: 0; }
+    .e404-link:hover svg { color: var(--accent); }
+    .e404-link span { font-size: 12px; color: var(--sub); }
+    .e404-link:hover span { color: var(--text); }
+
+    /* Support row */
+    .e404-support {
+      background: var(--surf); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px 16px;
+      display: flex; align-items: center; gap: 16px;
+    }
+    .e404-support-left { flex: 1; }
+    .e404-support-title { font-size: 13px; font-weight: 600; color: var(--text); }
+    .e404-support-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+    .e404-support-btns { display: flex; gap: 7px; flex-shrink: 0; }
+    .e404-contact-btn {
+      display: flex; align-items: center; gap: 6px;
+      padding: 7px 13px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surf2); color: var(--sub); cursor: pointer;
+      font-size: 12px; transition: border-color .12s, color .12s;
+    }
+    .e404-contact-btn:hover { border-color: var(--accent); color: var(--text); }
+    .e404-contact-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+    /* ── OFFLINE OVERLAY ── */
+    .offline {
+      position: absolute; inset: 0; background: var(--bg); z-index: 25;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px;
+      opacity: 0; pointer-events: none; transition: opacity .25s;
+    }
+    .offline.open { opacity: 1; pointer-events: all; }
+    .offline-inner {
+      width: 100%; max-width: 460px;
+      display: flex; flex-direction: column; align-items: center; gap: 0; text-align: center;
+    }
+    .offline-logo-wrap { position: relative; margin-bottom: 20px; }
+    .offline-jds-img {
+      width: 72px; height: 72px; border-radius: 18px; object-fit: cover;
+      border: 1px solid var(--border); display: block;
+    }
+    .offline-pulse {
+      position: absolute; inset: -6px; border-radius: 24px;
+      border: 2px solid rgba(242,107,107,0.3);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: .3; transform: scale(1); }
+      50%       { opacity: .8; transform: scale(1.05); }
+    }
+    .offline-icon {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: rgba(242,107,107,0.12); border: 1px solid rgba(242,107,107,0.25);
+      display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;
+    }
+    .offline-icon svg { width: 18px; height: 18px; color: #f26b6b; }
+    .offline-title { font-size: 18px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+    .offline-sub { font-size: 13px; color: var(--sub); margin-bottom: 6px; }
+    .offline-url {
+      font-family: 'Consolas','Menlo',monospace; font-size: 11px; color: var(--muted);
+      margin-bottom: 24px;
+    }
+    .offline-retry-btn {
+      display: flex; align-items: center; gap: 7px;
+      padding: 9px 22px; background: var(--accent); color: #fff;
+      border: none; border-radius: 8px; cursor: pointer;
+      font-size: 13px; font-weight: 500; transition: filter .12s; margin-bottom: 20px;
+    }
+    .offline-retry-btn:hover { filter: brightness(1.1); }
+    .offline-retry-btn svg { width: 14px; height: 14px; }
+    .offline-divider { width: 100%; height: 1px; background: var(--border); margin-bottom: 16px; }
+    .offline-brand { display: flex; align-items: center; gap: 10px; }
+    .offline-jd-logo { width: 28px; height: 28px; border-radius: 7px; object-fit: contain; background: var(--surf); border: 1px solid var(--border); padding: 3px; }
+    .offline-jd-word { height: 22px; object-fit: contain; }
+    .offline-brand-sep { color: var(--muted); font-size: 11px; }
+    .offline-brand-sub { font-size: 11px; color: var(--muted); }
+
+    /* ── PASSKEY MODAL ── */
+    .pk-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 100;
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    .pk-backdrop.open { opacity: 1; pointer-events: all; }
+    .pk-modal {
+      background: var(--surf); border: 1px solid var(--border); border-radius: 14px;
+      width: 360px; max-height: 80vh; overflow-y: auto; padding: 20px;
+      transform: translateY(8px); transition: transform .2s;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .pk-backdrop.open .pk-modal { transform: none; }
+    .pk-header { display: flex; align-items: center; justify-content: space-between; }
+    .pk-title { font-size: 14px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+    .pk-title svg { width: 16px; height: 16px; color: var(--accent); }
+    .pk-close-btn {
+      background: none; border: none; color: var(--muted); cursor: pointer;
+      border-radius: 5px; padding: 4px; display: flex; align-items: center; justify-content: center; transition: background .1s, color .1s;
+    }
+    .pk-close-btn:hover { background: rgba(255,255,255,0.07); color: var(--text); }
+    .pk-close-btn svg { width: 14px; height: 14px; }
+    .pk-section-label { font-size: 10px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+    .pk-list { display: flex; flex-direction: column; gap: 4px; }
+    .pk-item {
+      display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+      background: var(--surf2); border: 1px solid var(--border); border-radius: 8px;
+      cursor: pointer; transition: border-color .12s, background .12s;
+    }
+    .pk-item:hover { border-color: var(--accent); background: rgba(79,142,247,0.06); }
+    .pk-item-icon {
+      width: 28px; height: 28px; border-radius: 7px; background: rgba(79,142,247,0.15);
+      color: var(--accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .pk-item-icon svg { width: 14px; height: 14px; }
+    .pk-item-info { flex: 1; min-width: 0; }
+    .pk-item-name { font-size: 13px; font-weight: 500; color: var(--text); }
+    .pk-item-user { font-size: 11px; color: var(--sub); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pk-item-del {
+      background: none; border: none; color: var(--muted); cursor: pointer;
+      padding: 4px; border-radius: 4px; display: flex; align-items: center; justify-content: center; transition: color .1s, background .1s; flex-shrink: 0;
+    }
+    .pk-item-del:hover { color: #ff5f57; background: rgba(255,95,87,0.1); }
+    .pk-item-del svg { width: 13px; height: 13px; }
+    .pk-empty { text-align: center; color: var(--muted); font-size: 12px; padding: 12px 0; }
+    .pk-divider { height: 1px; background: var(--border); }
+    .pk-form { display: flex; flex-direction: column; gap: 9px; }
+    .pk-field { display: flex; flex-direction: column; gap: 4px; }
+    .pk-label { font-size: 11px; color: var(--sub); }
+    .pk-input {
+      background: var(--surf2); border: 1px solid var(--border); border-radius: 7px;
+      padding: 7px 10px; color: var(--text); font-size: 13px; outline: none;
+      font-family: system-ui, sans-serif; transition: border-color .15s; user-select: text;
+    }
+    .pk-input:focus { border-color: var(--accent); }
+    .pk-input::placeholder { color: var(--muted); }
+    .pk-input.error { border-color: var(--danger); }
+    .pk-form-error { display: none; color: var(--danger); font-size: 11px; margin-top: -2px; }
+    .pk-form-error.show { display: block; }
+    .pk-row { display: flex; gap: 8px; }
+    .pk-btn {
+      flex: 1; padding: 8px; border-radius: 8px; border: none; cursor: pointer;
+      font-size: 13px; font-weight: 500; transition: filter .12s;
+    }
+    .pk-btn:hover { filter: brightness(1.1); }
+    .pk-btn-primary { background: var(--accent); color: #fff; }
+    .pk-btn-secondary { background: var(--surf2); color: var(--sub); border: 1px solid var(--border); }
+
+    /* Save toast */
+    .pk-toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%) translateY(20px);
+      background: var(--surf); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 16px; z-index: 200; display: flex; align-items: center; gap: 12px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5); min-width: 300px;
+      opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+    }
+    .pk-toast.show { opacity: 1; pointer-events: all; transform: translateX(-50%) translateY(0); }
+    .pk-toast-icon { color: var(--accent); flex-shrink: 0; }
+    .pk-toast-icon svg { width: 18px; height: 18px; }
+    .pk-toast-text { flex: 1; min-width: 0; }
+    .pk-toast-title { font-size: 13px; font-weight: 500; color: var(--text); }
+    .pk-toast-sub { font-size: 11px; color: var(--sub); margin-top: 2px; }
+    .pk-toast-btns { display: flex; gap: 6px; flex-shrink: 0; }
+    .pk-toast-btn { padding: 5px 10px; border-radius: 6px; border: none; cursor: pointer; font-size: 12px; font-weight: 500; transition: filter .1s; }
+    .pk-toast-btn:hover { filter: brightness(1.15); }
+    .pk-toast-save { background: var(--accent); color: #fff; }
+    .pk-toast-skip { background: var(--surf2); color: var(--sub); border: 1px solid var(--border); }
+
+    /* ── COMMAND PALETTE ── */
+    .cmdk-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 150;
+      display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh;
+      opacity: 0; pointer-events: none; transition: opacity .15s;
+    }
+    .cmdk-backdrop.open { opacity: 1; pointer-events: all; }
+    .cmdk-modal {
+      background: var(--surf); border: 1px solid var(--border); border-radius: 14px;
+      width: 460px; max-height: 60vh; overflow: hidden;
+      transform: translateY(6px); transition: transform .15s;
+      display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    }
+    .cmdk-backdrop.open .cmdk-modal { transform: none; }
+    .cmdk-input {
+      background: none; border: none; outline: none; color: var(--text);
+      font-size: 14px; padding: 14px 16px; border-bottom: 1px solid var(--border);
+      font-family: system-ui, sans-serif;
+    }
+    .cmdk-input::placeholder { color: var(--muted); }
+    .cmdk-list { overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+    .cmdk-item {
+      display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+      border-radius: 8px; cursor: pointer; color: var(--sub);
+    }
+    .cmdk-item svg { width: 14px; height: 14px; flex-shrink: 0; }
+    .cmdk-item span { font-size: 13px; color: var(--text); }
+    .cmdk-item.active, .cmdk-item:hover { background: rgba(79,142,247,0.12); color: var(--accent); }
+    .cmdk-empty { text-align: center; color: var(--muted); font-size: 12px; padding: 14px 0; }
+
+    /* ── ZOOM INDICATOR ── */
+    .zoom-indicator {
+      position: fixed; top: calc(var(--bar-h) + 10px); left: 50%; transform: translateX(-50%) translateY(-6px);
+      background: var(--surf); border: 1px solid var(--border); border-radius: 20px;
+      padding: 6px 14px; font-size: 12px; font-weight: 600; color: var(--text);
+      z-index: 200; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    .zoom-indicator.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── UPDATE BANNER ── */
+    .update-banner {
+      position: absolute; top: 0; left: 0; right: 0; z-index: 60;
+      background: var(--accent); color: #fff; font-size: 12px;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      padding: 8px 14px; transform: translateY(-100%); transition: transform .2s;
+    }
+    .update-banner.show { transform: none; }
+    .update-banner-btn {
+      background: rgba(255,255,255,0.2); border: none; color: #fff; border-radius: 6px;
+      padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .update-banner-btn:hover { background: rgba(255,255,255,0.3); }
+    .update-banner-close {
+      background: none; border: none; color: rgba(255,255,255,0.8); cursor: pointer;
+      font-size: 15px; line-height: 1; padding: 0 4px;
+    }
+  </style>
+</head>
+<body>
+
+<!-- TITLEBAR -->
+<div class="titlebar">
+  <div class="loading-bar" id="bar"></div>
+  <div class="win-controls">
+    <button class="win-btn win-close" id="btn-close" title="Schließen">
+      <svg viewBox="0 0 8 8" stroke-width="1.5" stroke-linecap="round"><line x1="1" y1="1" x2="7" y2="7"/><line x1="7" y1="1" x2="1" y2="7"/></svg>
+    </button>
+    <button class="win-btn win-min" id="btn-min" title="Minimieren">
+      <svg viewBox="0 0 8 8" stroke-width="1.5" stroke-linecap="round"><line x1="1" y1="4" x2="7" y2="4"/></svg>
+    </button>
+    <button class="win-btn win-max" id="btn-max" title="Maximieren">
+      <svg viewBox="0 0 8 8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="5,1 7,1 7,3"/><polyline points="3,7 1,7 1,5"/><line x1="7" y1="1" x2="4.5" y2="3.5"/><line x1="1" y1="7" x2="3.5" y2="4.5"/></svg>
+    </button>
+  </div>
+  <div class="nav-btns">
+    <button class="nav-btn" id="back-btn" title="Zurück (Alt+←)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+    <button class="nav-btn" id="fwd-btn" title="Vorwärts (Alt+→)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+    <button class="nav-btn" id="reload-btn" title="Neu laden (F5)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+      </svg>
+    </button>
+  </div>
+  <div class="addr-wrap">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>
+      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+    </svg>
+    <input id="addr-input" type="text" placeholder="/team/  oder  /chat/" spellcheck="false" autocomplete="off">
+    <button class="pk-icon-btn" id="pk-open-btn" title="Passkeys">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<!-- CONTENT -->
+<div class="content">
+  <!-- Update available banner -->
+  <div class="update-banner" id="update-banner">
+    <span id="update-banner-text">Neue Version verfügbar</span>
+    <button class="update-banner-btn" id="update-banner-download">Herunterladen</button>
+    <button class="update-banner-close" id="update-banner-close">&times;</button>
+  </div>
+
+  <div class="splash" id="splash">
+    <div class="splash-logo">JDS</div>
+    <div class="splash-spinner"></div>
+  </div>
+
+  <!-- 404 / Error overlay -->
+  <div class="e404" id="e404">
+    <div class="e404-inner">
+
+      <!-- Brand header -->
+      <div class="e404-brand">
+        <img class="e404-jd-logo" src="https://joel-digitals.de/media/app_images/favicon.png"
+             onerror="this.src='https://joel-digitals.de/static/logo.png';this.onerror=null;" alt="Joel Digitals">
+        <div class="e404-brand-info">
+          <img class="e404-jd-wordmark" src="https://joel-digitals.de/static/logo.png"
+               onerror="this.style.display='none';this.nextSibling.style.display='block'" alt="Joel Digitals">
+          <span class="e404-brand-fallback" style="display:none">Joel Digitals</span>
+          <div class="e404-brand-sub">JDS Management App</div>
+        </div>
+      </div>
+
+      <!-- Main error card -->
+      <div class="e404-card">
+        <div class="e404-card-left">
+          <img class="e404-jds-logo" src="https://joel-digitals.de/media/app_images/IMG_2611.png"
+               onerror="this.style.display='none'" alt="JDS Management">
+          <div class="e404-code-wrap">
+            <div class="e404-code" id="e404-code">404</div>
+            <div class="e404-code-line"></div>
+          </div>
+        </div>
+        <div class="e404-card-right">
+          <div class="e404-title" id="e404-title">Seite nicht gefunden</div>
+          <div class="e404-sub" id="e404-sub">Diese Seite existiert nicht oder wurde verschoben.</div>
+          <div class="e404-path" id="e404-path">/unbekannt/</div>
+          <div class="e404-actions">
+            <button class="e404-btn e404-btn-primary" id="e404-home">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              Startseite
+            </button>
+            <button class="e404-btn e404-btn-secondary" id="e404-back">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px"><polyline points="15 18 9 12 15 6"/></svg>
+              Zurück
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Suggestions -->
+      <div class="e404-label" id="e404-label">Vielleicht meintest du …</div>
+      <div class="e404-grid" id="e404-grid"></div>
+
+      <!-- Support -->
+      <div class="e404-support">
+        <div class="e404-support-left">
+          <div class="e404-support-title">Support</div>
+          <div class="e404-support-sub">Joel Digitals hilft dir weiter</div>
+        </div>
+        <div class="e404-support-btns">
+          <button class="e404-contact-btn" id="e404-website">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            Kontaktseite
+          </button>
+          <button class="e404-contact-btn" id="e404-mail">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+            E-Mail schreiben
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+
+  <!-- Offline / unreachable overlay -->
+  <div class="offline" id="offline">
+    <div class="offline-inner">
+      <div class="offline-logo-wrap">
+        <div class="offline-pulse"></div>
+        <img class="offline-jds-img" src="https://joel-digitals.de/media/app_images/IMG_2611.png"
+             onerror="this.style.display='none'" alt="JDS Management">
+      </div>
+      <div class="offline-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="1" y1="1" x2="23" y2="23"/>
+          <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/>
+          <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/>
+          <path d="M10.71 5.05A16 16 0 0 1 22.56 9"/>
+          <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/>
+          <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+          <line x1="12" y1="20" x2="12.01" y2="20"/>
+        </svg>
+      </div>
+      <div class="offline-title">JDS Management nicht erreichbar</div>
+      <div class="offline-sub">Der Server antwortet nicht. Bitte prüfe deine Internetverbindung.</div>
+      <div class="offline-url" id="offline-url">jds-management.de</div>
+      <button class="offline-retry-btn" id="offline-retry">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="23 4 23 10 17 10"/>
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+        </svg>
+        Erneut versuchen
+      </button>
+      <div class="offline-divider"></div>
+      <div class="offline-brand">
+        <img class="offline-jd-logo" src="https://joel-digitals.de/media/app_images/favicon.png"
+             onerror="this.style.display='none'" alt="Joel Digitals">
+        <img class="offline-jd-word" src="https://joel-digitals.de/static/logo.png"
+             onerror="this.style.display='none'" alt="Joel Digitals">
+        <span class="offline-brand-sep">·</span>
+        <span class="offline-brand-sub">Support: support@joel-digitals.com</span>
+      </div>
+    </div>
+  </div>
+  <webview id="wv"
+    src="https://jds-management.de/app/"
+    useragent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    allowpopups
+    partition="persist:jds_session">
+  </webview>
+</div>
+
+<!-- PASSKEY MODAL -->
+<div class="pk-backdrop" id="pk-backdrop">
+  <div class="pk-modal">
+    <div class="pk-header">
+      <div class="pk-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+        Passkeys
+      </div>
+      <button class="pk-close-btn" id="pk-close-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div>
+      <div class="pk-section-label">Gespeicherte Zugänge</div>
+      <div class="pk-list" id="pk-list"><div class="pk-empty">Noch keine Passkeys gespeichert.</div></div>
+    </div>
+    <div class="pk-divider"></div>
+    <div>
+      <div class="pk-section-label">Neuen Passkey hinzufügen</div>
+      <div class="pk-form">
+        <div class="pk-field">
+          <div class="pk-label">Name / Bezeichnung (optional)</div>
+          <input class="pk-input" id="pk-name" type="text" placeholder="z. B. JDS Admin" autocomplete="off">
+        </div>
+        <div class="pk-field">
+          <div class="pk-label">Benutzername / E-Mail</div>
+          <input class="pk-input" id="pk-user" type="text" placeholder="benutzer@jds.de" autocomplete="off">
+        </div>
+        <div class="pk-field">
+          <div class="pk-label">Passwort</div>
+          <input class="pk-input" id="pk-pass" type="password" placeholder="••••••••" autocomplete="new-password">
+        </div>
+        <div class="pk-form-error" id="pk-form-error"></div>
+        <div class="pk-row">
+          <button class="pk-btn pk-btn-secondary" id="pk-cancel-btn">Abbrechen</button>
+          <button class="pk-btn pk-btn-primary" id="pk-save-btn">Speichern</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- COMMAND PALETTE -->
+<div class="cmdk-backdrop" id="cmdk-backdrop">
+  <div class="cmdk-modal">
+    <input class="cmdk-input" id="cmdk-input" type="text" placeholder="Wohin möchtest du? (z. B. Chat, Aufgaben, Kunden…)" autocomplete="off">
+    <div class="cmdk-list" id="cmdk-list"></div>
+  </div>
+</div>
+
+<!-- ZOOM INDICATOR -->
+<div class="zoom-indicator" id="zoom-indicator">100%</div>
+
+<!-- SAVE TOAST -->
+<div class="pk-toast" id="pk-toast">
+  <div class="pk-toast-icon">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+  </div>
+  <div class="pk-toast-text">
+    <div class="pk-toast-title">Passkey speichern?</div>
+    <div class="pk-toast-sub" id="pk-toast-sub">Zugangsdaten für diese Seite merken</div>
+  </div>
+  <div class="pk-toast-btns">
+    <button class="pk-toast-btn pk-toast-skip" id="pk-toast-skip">Nein</button>
+    <button class="pk-toast-btn pk-toast-save" id="pk-toast-save">Speichern</button>
+  </div>
+</div>
+
+<script>
+  // ── Electron / Node ──────────────────────────────────
+  const ipcRenderer = window.ipcRenderer || require('electron').ipcRenderer;
+  const { shell }   = require('electron');
+  const os          = require('os');
+  const APP_VERSION = '2.0.1';
+  const PLATFORM    = process.platform === 'win32' ? 'Windows' : process.platform === 'linux' ? 'Linux' : 'macOS';
+  const OS_RELEASE  = os.release ? os.release() : '';
+  const crypto = require('crypto');
+  const fs     = require('fs');
+  const path   = require('path');
+
+  // ── Screen-visible debug ──────────────────────────────
+  function jdsLog(msg) {
+    console.log('[JDS]', msg);
+    var el = document.getElementById('jds-debug');
+    if (el) el.textContent = msg;
+  }
+  function jdsErr(msg) {
+    console.error('[JDS]', msg);
+    var el = document.getElementById('jds-debug');
+    if (el) el.textContent = 'ERROR: ' + msg;
+  }
+
+  // ── Encrypted storage ────────────────────────────────
+  // Neue Einträge werden mit Windows DPAPI (Electron safeStorage, im Hauptprozess)
+  // verschlüsselt und mit "v2:" markiert. Der Schlüssel liegt im Windows-Benutzerkonto,
+  // nicht im Quellcode.
+  // LEGACY_KEY (AES, v1) dient NUR noch dazu, alte Einträge zu lesen und beim Start
+  // automatisch auf v2 umzustellen. Er schützt nichts mehr, weil er öffentlich ist.
+  const LEGACY_KEY = 'jds-passkey-v1-secure-local-key!'; // 32 Bytes (AES-256)
+  const SECURE_PREFIX = 'v2:';
+
+  var storePath = window.__jdsStorePath || path.join(process.env.APPDATA || process.env.HOME || '.', 'jds-management', 'passkeys.json');
+  jdsLog('Pfad: ' + storePath);
+
+  // Quick I/O-Test: kann die App überhaupt schreiben?
+  (function ioTest() {
+    var tf = storePath + '.test';
+    try {
+      var d = path.dirname(tf);
+      if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(tf, Date.now().toString(), 'utf8');
+      var rd = fs.readFileSync(tf, 'utf8');
+      if (rd) { try { fs.unlinkSync(tf); } catch(e){} }
+      jdsLog('IO-Test OK. Pfad: ' + storePath);
+    } catch(e) {
+      jdsErr('IO-TEST FEHLER: ' + e.message + ' (Pfad: ' + storePath + ')');
+    }
+  })();
+
+  function ensureDir() {
+    try { var d = path.dirname(storePath); if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true }); return true; }
+    catch (e) { jdsErr('ensureDir: ' + e.message); return false; }
+  }
+
+  var useSecure = false;
+  try { useSecure = window.ipcRenderer.sendSync('jds:secure-available') === true; } catch (e) { useSecure = false; }
+  jdsLog('DPAPI-Verschlüsselung: ' + (useSecure ? 'aktiv' : 'NICHT verfügbar (Fallback v1)'));
+
+  function encrypt(t) {
+    if (useSecure) {
+      var r = window.ipcRenderer.sendSync('jds:secure-encrypt', String(t));
+      if (typeof r !== 'string') throw new Error('DPAPI-Verschlüsselung fehlgeschlagen');
+      return SECURE_PREFIX + r;
+    }
+    var iv = crypto.randomBytes(16);
+    var c  = crypto.createCipheriv('aes-256-cbc', Buffer.from(LEGACY_KEY), iv);
+    return iv.toString('hex') + ':' + Buffer.concat([c.update(t), c.final()]).toString('hex');
+  }
+
+  function decrypt(t) {
+    try {
+      if (typeof t === 'string' && t.indexOf(SECURE_PREFIX) === 0) {
+        var r = window.ipcRenderer.sendSync('jds:secure-decrypt', t.slice(SECURE_PREFIX.length));
+        if (typeof r !== 'string') throw new Error('DPAPI-Entschlüsselung fehlgeschlagen (anderes Windows-Konto?)');
+        return r;
+      }
+      var parts = t.split(':');
+      var d = crypto.createDecipheriv('aes-256-cbc', Buffer.from(LEGACY_KEY), Buffer.from(parts[0], 'hex'));
+      return Buffer.concat([d.update(Buffer.from(parts[1], 'hex')), d.final()]).toString();
+    } catch(e) { jdsErr('decrypt: ' + e.message); return ''; }
+  }
+
+  // Eintrag aus der Datei lesen. Lässt sich ein Passwort nicht entschlüsseln, bleibt der
+  // verschlüsselte Rohwert erhalten (_raw), damit Speichern ihn nicht mit '' überschreibt.
+  function readEntry(k) {
+    var pw = decrypt(k.password);
+    var e = { id:k.id, name:k.name, username:k.username, password:pw, url:k.url };
+    if (pw === '' && k.password) e._raw = k.password;
+    return e;
+  }
+
+  function loadKeys() {
+    try {
+      if (!fs.existsSync(storePath)) { jdsLog('noch keine Datei'); return []; }
+      var raw = fs.readFileSync(storePath, 'utf8');
+      if (!raw || !raw.trim()) { jdsLog('Datei leer'); return []; }
+      var data = JSON.parse(raw);
+      var result = data.map(readEntry);
+      jdsLog(result.length + ' Passkeys geladen');
+      return result;
+    } catch (e) {
+      jdsErr('loadKeys: ' + e.message + ' — versuche Backup');
+      var bakPath = storePath + '.bak';
+      try {
+        if (!fs.existsSync(bakPath)) { jdsErr('kein Backup'); return []; }
+        var rawBak = fs.readFileSync(bakPath, 'utf8');
+        if (!rawBak || !rawBak.trim()) { jdsErr('Backup leer'); return []; }
+        return JSON.parse(rawBak).map(readEntry);
+      } catch (e2) { jdsErr('Backup auch kaputt: ' + e2.message); return []; }
+    }
+  }
+
+  function saveKeys(keys) {
+    if (!ensureDir()) return false;
+    var tmpPath  = storePath + '.tmp';
+    var bakPath  = storePath + '.bak';
+    try {
+      var data = JSON.stringify(keys.map(function (k) { return { id:k.id, name:k.name, username:k.username, password:(k.password === '' && k._raw) ? k._raw : encrypt(k.password), url:k.url }; }), null, 2);
+      fs.writeFileSync(tmpPath, data, 'utf8');
+      if (fs.existsSync(storePath)) { try { fs.copyFileSync(storePath, bakPath); } catch(e) {} }
+      fs.renameSync(tmpPath, storePath);
+      jdsLog('GESPEICHERT: ' + keys.length + ' Passkeys');
+      return true;
+    } catch (e) { jdsErr('saveKeys: ' + e.message); return false; }
+  }
+
+  var passkeys = loadKeys();
+
+  // Einmalige Migration: alte v1-Einträge (öffentlicher Schlüssel) → v2 (DPAPI)
+  (function migrateToSecure() {
+    if (!useSecure) return;
+    try {
+      if (!fs.existsSync(storePath)) return;
+      var onDisk = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+      var legacy = onDisk.some(function (k) { return typeof k.password === 'string' && k.password.indexOf(SECURE_PREFIX) !== 0; });
+      if (!legacy) return;
+      if (saveKeys(passkeys)) {
+        // saveKeys legt das alte (schwach verschlüsselte) File als .bak ab → durch das neue ersetzen
+        try { fs.copyFileSync(storePath, storePath + '.bak'); } catch (e) {}
+        jdsLog('Passkeys auf DPAPI (v2) migriert');
+      }
+    } catch (e) { jdsErr('Migration: ' + e.message); }
+  })();
+
+  // ── DOM refs ─────────────────────────────────────────
+  const BASE       = 'https://jds-management.de';
+  const HOME       = BASE + '/app/';
+  const LOGIN_PATH = '/accounts/login';
+  const wv         = document.getElementById('wv');
+  const bar        = document.getElementById('bar');
+  const splash     = document.getElementById('splash');
+  const addrInput  = document.getElementById('addr-input');
+  const reloadBtn  = document.getElementById('reload-btn');
+  const pkOpenBtn  = document.getElementById('pk-open-btn');
+
+  // ── Zoom ─────────────────────────────────────────────
+  const ZOOM_MIN = 0.5, ZOOM_MAX = 2.0, ZOOM_STEP = 0.1;
+  let currentZoom = 1.0;
+  let zoomIndicatorTimer = null;
+
+  function setZoom(factor) {
+    currentZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(factor * 100) / 100));
+    try { wv.setZoomFactor(currentZoom); } catch(e) {}
+    const ind = document.getElementById('zoom-indicator');
+    ind.textContent = Math.round(currentZoom * 100) + '%';
+    ind.classList.add('show');
+    clearTimeout(zoomIndicatorTimer);
+    zoomIndicatorTimer = setTimeout(() => ind.classList.remove('show'), 1000);
+  }
+
+  // ── Update-Check ─────────────────────────────────────
+  function compareVersions(a, b) {
+    const pa = String(a).split('.').map(n => parseInt(n, 10) || 0);
+    const pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const da = pa[i] || 0, db = pb[i] || 0;
+      if (da > db) return 1;
+      if (da < db) return -1;
+    }
+    return 0;
+  }
+
+  function checkForUpdate() {
+    fetch(BASE + '/downloads/windows/latest.json')
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (!data || !data.version) return;
+        if (localStorage.getItem('jds_dismissed_update') === data.version) return;
+        if (compareVersions(data.version, APP_VERSION) <= 0) return;
+
+        document.getElementById('update-banner-text').textContent = `Neue Version verfügbar (v${data.version})`;
+        const banner = document.getElementById('update-banner');
+        banner.classList.add('show');
+        document.getElementById('update-banner-download').onclick = () => {
+          if (data.download_link) shell.openExternal(data.download_link);
+        };
+        document.getElementById('update-banner-close').onclick = () => {
+          banner.classList.remove('show');
+          localStorage.setItem('jds_dismissed_update', data.version);
+        };
+      })
+      .catch(() => {});
+  }
+  setTimeout(checkForUpdate, 3000);
+  setInterval(checkForUpdate, 4 * 60 * 60 * 1000);
+
+  // ── Loading bar ──────────────────────────────────────
+  function loadStart() { bar.className = 'loading-bar loading'; reloadBtn.classList.add('spinning'); }
+  function loadEnd()   { bar.className = 'loading-bar done'; reloadBtn.classList.remove('spinning'); splash.classList.add('gone'); setTimeout(() => { bar.className = 'loading-bar'; }, 700); }
+
+  // ── Address bar ──────────────────────────────────────
+  function setAddr(u) {
+    const p = (u || '').replace(BASE, '') || '/';
+    addrInput.value = (p === '/app/' || p === '/app' || p === '/') ? '' : p;
+  }
+
+  addrInput.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    let v = addrInput.value.trim();
+    if (!v) { wv.loadURL(HOME); return; }
+    if (v.startsWith('http')) { wv.loadURL(v); return; }
+    if (!v.startsWith('/')) v = '/' + v;
+    wv.loadURL(BASE + v);
+  });
+  addrInput.addEventListener('focus', () => addrInput.select());
+
+  // ── Nav / window buttons ─────────────────────────────
+  document.getElementById('back-btn').onclick   = () => { try { wv.goBack();    } catch(e){} };
+  document.getElementById('fwd-btn').onclick    = () => { try { wv.goForward(); } catch(e){} };
+  document.getElementById('reload-btn').onclick = () => { try { wv.reload();    } catch(e){} };
+  document.getElementById('btn-close').onclick  = () => ipcRenderer.send('win:close');
+  document.getElementById('btn-min').onclick    = () => ipcRenderer.send('win:minimize');
+  document.getElementById('btn-max').onclick    = () => ipcRenderer.send('win:maximize');
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'F5' || (e.ctrlKey && e.key === 'r')) { e.preventDefault(); reloadBtn.click(); }
+    if (e.altKey && e.key === 'ArrowLeft')  document.getElementById('back-btn').click();
+    if (e.altKey && e.key === 'ArrowRight') document.getElementById('fwd-btn').click();
+    if ((e.ctrlKey || e.metaKey) && e.key === 'l') { e.preventDefault(); addrInput.focus(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdk(); }
+    if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) { e.preventDefault(); setZoom(currentZoom + ZOOM_STEP); }
+    if ((e.ctrlKey || e.metaKey) && e.key === '-') { e.preventDefault(); setZoom(currentZoom - ZOOM_STEP); }
+    if ((e.ctrlKey || e.metaKey) && e.key === '0') { e.preventDefault(); setZoom(1.0); }
+  });
+
+  // ── WebView events ───────────────────────────────────
+  wv.addEventListener('did-start-loading',    loadStart);
+  wv.addEventListener('did-stop-loading',     loadEnd);
+  // did-fail-load is handled by offline overlay below
+  wv.addEventListener('did-navigate',         e => { setAddr(e.url); onNavigate(e.url); });
+  wv.addEventListener('did-navigate-in-page', e => { setAddr(e.url); onNavigate(e.url); });
+  wv.addEventListener('did-finish-load', () => {
+    loadEnd();
+    check404();
+    try { wv.setZoomFactor(currentZoom); } catch(e) {}
+    const url = wv.getURL ? wv.getURL() : '';
+    if (url.includes(LOGIN_PATH)) {
+      autoFill();
+      injectSubmitWatcher();
+    }
+    pkOpenBtn.classList.toggle('active', url.includes(LOGIN_PATH) && passkeys.length > 0);
+  });
+
+
+  // ── Offline / unreachable detection ──────────────────
+  // Error codes that mean "server unreachable" vs "server returned error page"
+  const OFFLINE_CODES = [-2, -3, -6, -7, -21, -105, -106, -109, -130, -137, -138, -324, -334];
+
+  function showOffline(url) {
+    document.getElementById('offline-url').textContent = url || 'jds-management.de';
+    document.getElementById('offline').classList.add('open');
+    hide404();
+  }
+  function hideOffline() {
+    document.getElementById('offline').classList.remove('open');
+  }
+
+  document.getElementById('offline-retry').onclick = () => {
+    hideOffline();
+    try { wv.reload(); } catch(e) {}
+  };
+
+  wv.addEventListener('did-fail-load', e => {
+    // e.errorCode < 0 means network/connection error
+    if (e.errorCode && OFFLINE_CODES.includes(e.errorCode)) {
+      showOffline(e.validatedURL || '');
+    } else if (e.errorCode && e.errorCode !== -3) {
+      // -3 = ERR_ABORTED (user navigated away), ignore
+      showOffline(e.validatedURL || '');
+    }
+  });
+
+  // Vom Main-Prozess gemeldete HTTP-Fehlercodes (4xx/5xx) der Webview-Hauptseite,
+  // z.B. Django-Debug-Traces oder Server-Fehlerseiten — statt roher Serverantwort
+  // zeigen wir hier immer die eigene, gestylte Fehlerseite.
+  ipcRenderer.on('jds:http-error', (event, data) => {
+    let path = '';
+    try { path = new URL(data.url).pathname; } catch (e) {}
+    showErrorPage(data.statusCode, path);
+  });
+
+  // ── 404 / HTTP error detection ───────────────────────
+  function check404() {
+    wv.executeJavaScript(`({
+      is404: document.title.includes('404') || document.title.includes('Not Found') ||
+             (document.body && document.body.innerText.includes("Page not found")),
+      path: location.pathname
+    })`).then(r => {
+      if (r && r.is404) showErrorPage(404, r.path);
+      else hide404();
+    }).catch(() => {});
+  }
+
+  const ERROR_TEXTS = {
+    400: ['Ungültige Anfrage',   'Die Anfrage konnte vom Server nicht verarbeitet werden.'],
+    401: ['Nicht angemeldet',    'Bitte melde dich an, um diese Seite zu sehen.'],
+    403: ['Zugriff verweigert', 'Du hast keine Berechtigung, diese Seite aufzurufen.'],
+    404: ['Seite nicht gefunden', 'Diese Seite existiert nicht oder wurde verschoben.'],
+    408: ['Zeitüberschreitung', 'Der Server hat zu lange für eine Antwort gebraucht.'],
+    429: ['Zu viele Anfragen',  'Bitte warte einen Moment und versuche es erneut.'],
+    500: ['Serverfehler',       'Auf dem Server ist ein unerwarteter Fehler aufgetreten.'],
+    502: ['Server nicht erreichbar', 'Der Server antwortet momentan nicht richtig.'],
+    503: ['Dienst nicht verfügbar',  'Der Dienst ist gerade nicht verfügbar. Bitte versuche es später erneut.'],
+    504: ['Zeitüberschreitung', 'Der Server hat zu lange für eine Antwort gebraucht.'],
+  };
+
+  // Zeigt die App-eigene Fehlerseite für jeden HTTP-Fehlercode (statt der rohen
+  // Server-Fehlerseite, z.B. Django-Debug-Trace) oder für eine erkannte Soft-404.
+  function showErrorPage(code, path) {
+    const [title, sub] = ERROR_TEXTS[code] || ['Fehler ' + code, 'Es ist ein unerwarteter Fehler aufgetreten.'];
+    document.getElementById('e404-code').textContent  = code;
+    document.getElementById('e404-title').textContent = title;
+    document.getElementById('e404-sub').textContent   = sub;
+    document.getElementById('e404-path').textContent  = path || '';
+
+    const isNotFound = code === 404;
+    document.getElementById('e404-label').style.display = isNotFound ? '' : 'none';
+    document.getElementById('e404-grid').style.display  = isNotFound ? '' : 'none';
+    if (isNotFound) show404Suggestions(path);
+
+    hideOffline();
+    document.getElementById('e404').classList.add('open');
+  }
+
+  const KNOWN_URLS = [
+    ['/team/',                    'Dashboard',           'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+    ['/team/tasks/',              'Aufgaben',             'M9 11l3 3L22 4'],
+    ['/team/calendar/',           'Kalender',             'M3 4h18v18H3z M16 2v4 M8 2v4 M3 10h18'],
+    ['/chat/',                    'Chat',                 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+    ['/team/invoices/',           'Rechnungen',           'M14 2H6a2 2 0 0 0-2 2v16h16V8z'],
+    ['/team/invoices/create/',    'Rechnung erstellen',   'M12 5v14 M5 12h14'],
+    ['/team/products/',           'Produkte',             'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8'],
+    ['/team/customers/list/',     'Kunden',               'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2'],
+    ['/team/vacation/',           'Urlaub',               'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z'],
+    ['/team/roles/',              'Rollen',               'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'],
+    ['/team/worktime/',           'Arbeitszeit',          'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6v6l4 2'],
+    ['/statistics/',              'Statistiken',          'M18 20V10 M12 20V4 M6 20v-6'],
+    ['/profile/',                 'Profil',               'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2'],
+    ['/settings/',                'Einstellungen',        'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
+    ['/expenses/',                'Ausgaben',             'M1 4h22v16H1z M1 10h22'],
+    ['/quotes/',                  'Angebote',             'M16 4h2a2 2 0 0 1 2 2v14H4V6a2 2 0 0 1 2-2h2'],
+    ['/team/invoices/monthly-overview/', 'Monatsübersicht', 'M18 20V10 M12 20V4 M6 20v-6'],
+    ['/break/',                   'Pause',                'M18 8h1a4 4 0 0 1 0 8h-1 M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z'],
+    ['/downloads/',               'Downloads',            'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3'],
+    ['/team/it/',                 'IT',                   'M2 3h20v14H2z M8 21h8 M12 17v4'],
+    ['/meeting/',                 'Meetings',             'M15 10l4.553-2.069A1 1 0 0 1 21 8.87v6.26a1 1 0 0 1-1.447.9L15 14H3V10z'],
+    ['/jobs/',                    'Jobs',                 'M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16 M2 20h20'],
+    ['/team/leads/',              'Leads',                'M12 2L2 7l10 5 10-5-10-5z M2 17l10 5 10-5 M2 12l10 5 10-5'],
+    ['/team/invite/',             'Einladen',             'M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M20 8v6 M23 11h-6'],
+  ];
+
+  function show404Suggestions(p) {
+    const seg = (p || '').toLowerCase().replace(/\//g, '');
+    const top = KNOWN_URLS.map(([url, label, d]) => {
+      const u = url.replace(/\//g, '');
+      let s = 0;
+      if (u.includes(seg) || seg.includes(u)) s = 10;
+      for (const c of seg) if (u.includes(c)) s++;
+      return { url, label, d, s };
+    }).sort((a, b) => b.s - a.s).slice(0, 8);
+
+    document.getElementById('e404-grid').innerHTML = top.map(({ url, label, d }) =>
+      `<div class="e404-link" data-url="${url}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>
+        <span>${label}</span>
+      </div>`
+    ).join('');
+    document.querySelectorAll('.e404-link').forEach(el => {
+      el.onclick = () => { hide404(); wv.loadURL(BASE + el.dataset.url); };
+    });
+  }
+  function hide404() { document.getElementById('e404').classList.remove('open'); }
+
+  document.getElementById('e404-home').onclick = () => { hide404(); wv.loadURL(HOME); };
+  document.getElementById('e404-back').onclick = () => { hide404(); try { wv.goBack(); } catch(e){} };
+  document.getElementById('e404-website').onclick = () => {
+    shell.openExternal('https://joel-digitals.de/contact/');
+  };
+  document.getElementById('e404-mail').onclick = () => {
+    const url  = wv.getURL ? wv.getURL() : '';
+    const subj = encodeURIComponent('[JDS Management] Fehler – ' + url);
+    const body = encodeURIComponent(
+      'Hallo Joel Digitals Team,\n\n' +
+      'ich habe einen Fehler in der JDS Management App festgestellt.\n\n' +
+      'Fehlerseite: ' + url + '\n' +
+      'App-Version: v' + APP_VERSION + '\n' +
+      'Betriebssystem: ' + PLATFORM + ' (' + OS_RELEASE + ')\n\n' +
+      'Beschreibung des Problems:\n[Bitte hier beschreiben]\n\n' +
+      'Viele Grüße'
+    );
+    shell.openExternal('mailto:support@joel-digitals.com?subject=' + subj + '&body=' + body);
+  };
+
+  // ── Command Palette (Strg+K) ─────────────────────────
+  const cmdkBackdrop = document.getElementById('cmdk-backdrop');
+  const cmdkInput    = document.getElementById('cmdk-input');
+  const cmdkList     = document.getElementById('cmdk-list');
+  let cmdkActiveIndex = 0;
+
+  function openCmdk() {
+    cmdkInput.value = '';
+    renderCmdkResults('');
+    cmdkBackdrop.classList.add('open');
+    setTimeout(() => cmdkInput.focus(), 0);
+  }
+  function closeCmdk() { cmdkBackdrop.classList.remove('open'); }
+
+  function renderCmdkResults(query) {
+    const seg = query.trim().toLowerCase();
+    let results = KNOWN_URLS.map(([url, label, d]) => {
+      const u = url.replace(/\//g, '');
+      const l = label.toLowerCase();
+      let s = 0;
+      if (!seg) s = 1;
+      else {
+        if (l.includes(seg) || u.includes(seg)) s = 10;
+        for (const c of seg) if (l.includes(c) || u.includes(c)) s++;
+      }
+      return { url, label, d, s };
+    });
+    if (seg) results = results.filter(r => r.s > 0);
+    results = results.sort((a, b) => b.s - a.s).slice(0, 10);
+    cmdkActiveIndex = 0;
+
+    if (!results.length) {
+      cmdkList.innerHTML = '<div class="cmdk-empty">Keine Treffer.</div>';
+      return;
+    }
+    cmdkList.innerHTML = results.map(({ url, label, d }, i) => `
+      <div class="cmdk-item${i === 0 ? ' active' : ''}" data-url="${url}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>
+        <span>${label}</span>
+      </div>`
+    ).join('');
+    cmdkList.querySelectorAll('.cmdk-item').forEach(el => {
+      el.onclick = () => { closeCmdk(); wv.loadURL(BASE + el.dataset.url); };
+    });
+  }
+
+  function cmdkMove(delta) {
+    const items = cmdkList.querySelectorAll('.cmdk-item');
+    if (!items.length) return;
+    items[cmdkActiveIndex]?.classList.remove('active');
+    cmdkActiveIndex = (cmdkActiveIndex + delta + items.length) % items.length;
+    items[cmdkActiveIndex].classList.add('active');
+    items[cmdkActiveIndex].scrollIntoView({ block: 'nearest' });
+  }
+
+  cmdkInput.addEventListener('input', () => renderCmdkResults(cmdkInput.value));
+  cmdkInput.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); cmdkMove(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); cmdkMove(-1); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      const active = cmdkList.querySelector('.cmdk-item.active');
+      if (active) { closeCmdk(); wv.loadURL(BASE + active.dataset.url); }
+    } else if (e.key === 'Escape') { e.preventDefault(); closeCmdk(); }
+  });
+  cmdkBackdrop.addEventListener('click', e => { if (e.target === cmdkBackdrop) closeCmdk(); });
+
+  // ── Passkey: auto-fill ───────────────────────────────
+  function onNavigate(url) {
+    pkOpenBtn.classList.toggle('active', url.includes(LOGIN_PATH) && passkeys.length > 0);
+  }
+
+  function autoFill() {
+    if (!passkeys.length) return;
+    if (passkeys.length === 1) {
+      fillCredentials(passkeys[0]);
+    } else {
+      // Multiple keys: open picker
+      openPasskeyModal(true);
+    }
+  }
+
+  function fillCredentials(key) {
+    wv.executeJavaScript(`
+      (function() {
+        var nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+
+        function setValue(el, val) {
+          if (!el) return;
+          nativeSetter.call(el, val || '');
+          el.focus();
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          el.blur();
+        }
+
+        var uf = document.querySelector('input[type=email],input[name*=user],input[name*=email],input[id*=user],input[id*=email],input[type=text]:not([name=""]),input[name*=login],input[name*=username]');
+        var pf = document.querySelector('input[type=password]');
+        setValue(uf, ${JSON.stringify(key.username)});
+        setValue(pf, ${JSON.stringify(key.password)});
+      })()
+    `).catch(() => {});
+  }
+
+  // Watch for form submit → offer to save
+  function injectSubmitWatcher() {
+    wv.executeJavaScript(`
+      (function() {
+        if (window.__jdsWatching) return;
+        window.__jdsWatching = true;
+        document.addEventListener('submit', function(e) {
+          var u='',p='',all=Array.from(e.target.querySelectorAll('input'));
+          for (var i=0;i<all.length;i++) {
+            var el=all[i];
+            if (el.type==='password') { p=el.value; continue; }
+            var n=(el.name||'').toLowerCase(),id=(el.id||'').toLowerCase(),autoc=(el.autocomplete||'').toLowerCase();
+            if (el.type==='email'||n.includes('user')||n.includes('email')||n.includes('login')||n.includes('username')||id.includes('user')||id.includes('email')||id.includes('login')||autoc.includes('username')||autoc.includes('email')) {
+              u=u||el.value;
+            } else if (el.type==='text' && !u) {
+              u=el.value;
+            }
+          }
+          if (u&&p) console.log(JSON.stringify({type:'JDS_CREDS',user:u,pass:p}));
+        }, true);
+      })()
+    `).catch(() => {});
+  }
+
+  wv.addEventListener('console-message', e => {
+    try {
+      const d = JSON.parse(e.message);
+      if (d && d.type === 'JDS_CREDS') showSaveToast(d.user, d.pass);
+    } catch {}
+  });
+
+  // ── Chat-Benachrichtigungen + Tray-Badge ─────────────
+  ipcRenderer.on('jds:navigate', (e, data) => { if (data && data.path) wv.loadURL(BASE + data.path); });
+
+  if (typeof Notification !== 'undefined' && Notification.requestPermission) {
+    try { Notification.requestPermission(); } catch (e) {}
+  }
+
+  function makeBadgeDataUrl() {
+    const c = document.createElement('canvas');
+    c.width = 32; c.height = 32;
+    const ctx = c.getContext('2d');
+    ctx.beginPath();
+    ctx.arc(16, 16, 14, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff3b30';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#1a1c23';
+    ctx.stroke();
+    return c.toDataURL('image/png');
+  }
+  const BADGE_DATA_URL = makeBadgeDataUrl();
+
+  function notifyNewMessage(sender, preview, url) {
+    try {
+      const n = new Notification(sender || 'Neue Nachricht', { body: preview || '' });
+      n.onclick = () => { ipcRenderer.send('jds:focus-window'); wv.loadURL(BASE + url); };
+    } catch (e) {}
+  }
+
+  let lastChatCounts = {};
+  function pollUnread() {
+    const url = wv.getURL ? wv.getURL() : '';
+    if (!url || url.includes(LOGIN_PATH)) return;
+    wv.executeJavaScript(`
+      fetch('/chat/notifications/unread/', {credentials:'same-origin'})
+        .then(r => r.ok ? r.json() : null)
+        .catch(() => null)
+    `).then(data => {
+      if (!data) return;
+      const items = [].concat(data.groups || [], data.private || []);
+      let total = 0;
+      const newCounts = {};
+      items.forEach(item => {
+        const key = item.type + ':' + item.id;
+        const count = item.count || 0;
+        newCounts[key] = count;
+        total += count;
+        if (count > (lastChatCounts[key] || 0)) notifyNewMessage(item.sender, item.preview, item.url);
+      });
+      lastChatCounts = newCounts;
+      ipcRenderer.send('jds:unread-count', { count: total, badgeDataUrl: total > 0 ? BADGE_DATA_URL : null });
+    }).catch(() => {});
+  }
+  setInterval(pollUnread, 30000);
+  setTimeout(pollUnread, 5000);
+
+  // ── Pause/Arbeitszeit-Reminder ────────────────────────
+  const BREAK_REMINDER_THRESHOLD_MIN = 240; // 4 Stunden ohne Pause
+  let breakReminderShown = false;
+
+  function pollWorktimeStatus() {
+    const url = wv.getURL ? wv.getURL() : '';
+    if (!url || url.includes(LOGIN_PATH)) return;
+    wv.executeJavaScript(`
+      fetch('/team/worktime/status/', {credentials:'same-origin'})
+        .then(r => r.ok ? r.json() : null)
+        .catch(() => null)
+    `).then(data => {
+      if (!data) return;
+      if (!data.clocked_in || data.on_break) { breakReminderShown = false; return; }
+      if (!breakReminderShown && data.minutes_since_start_or_break >= BREAK_REMINDER_THRESHOLD_MIN) {
+        breakReminderShown = true;
+        try {
+          const n = new Notification('Zeit für eine Pause?', {
+            body: `Du arbeitest seit ${Math.floor(data.minutes_since_start_or_break / 60)}h ohne Pause.`
+          });
+          n.onclick = () => { ipcRenderer.send('jds:focus-window'); wv.loadURL(BASE + '/break/'); };
+        } catch (e) {}
+      }
+    }).catch(() => {});
+  }
+  setInterval(pollWorktimeStatus, 5 * 60 * 1000);
+  setTimeout(pollWorktimeStatus, 10000);
+
+  // ── Save toast ───────────────────────────────────────
+  let toastData = null;
+  function showSaveToast(user, pass) {
+    if (passkeys.some(k => k.username === user && k.password === pass)) return;
+    toastData = { user, pass };
+    document.getElementById('pk-toast-sub').textContent = user || 'Zugangsdaten merken';
+    const t = document.getElementById('pk-toast');
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 8000);
+  }
+  document.getElementById('pk-toast-skip').onclick = () => {
+    document.getElementById('pk-toast').classList.remove('show');
+    toastData = null;
+  };
+  document.getElementById('pk-toast-save').onclick = () => {
+    document.getElementById('pk-toast').classList.remove('show');
+    if (toastData) {
+      document.getElementById('pk-user').value = toastData.user || '';
+      document.getElementById('pk-pass').value = toastData.pass || '';
+      document.getElementById('pk-name').value = '';
+    }
+    toastData = null;
+    openPasskeyModal(false);
+  };
+
+  // ── Passkey modal ────────────────────────────────────
+  function clearForm() {
+    document.getElementById('pk-name').value = '';
+    document.getElementById('pk-user').value = '';
+    document.getElementById('pk-pass').value = '';
+    clearPkFormError();
+  }
+
+  function showPkFormError(msg, badEls) {
+    const err = document.getElementById('pk-form-error');
+    err.textContent = msg;
+    err.classList.add('show');
+    (badEls || []).forEach(el => el.classList.add('error'));
+  }
+  function clearPkFormError() {
+    document.getElementById('pk-form-error').classList.remove('show');
+    [document.getElementById('pk-name'), document.getElementById('pk-user'), document.getElementById('pk-pass')]
+      .forEach(el => el.classList.remove('error'));
+  }
+  ['pk-name', 'pk-user', 'pk-pass'].forEach(id => {
+    document.getElementById(id).addEventListener('input', clearPkFormError);
+  });
+
+  function openPasskeyModal(fillMode) {
+    renderKeyList();
+    if (!fillMode) clearForm();
+    document.getElementById('pk-backdrop').classList.add('open');
+  }
+  function closePasskeyModal() {
+    document.getElementById('pk-backdrop').classList.remove('open');
+    clearForm(); // always clear on close so next open is fresh
+  }
+
+  pkOpenBtn.onclick = () => openPasskeyModal(false);
+  document.getElementById('pk-close-btn').onclick  = closePasskeyModal;
+  document.getElementById('pk-cancel-btn').onclick = closePasskeyModal;
+  document.getElementById('pk-backdrop').addEventListener('click', e => {
+    if (e.target === document.getElementById('pk-backdrop')) closePasskeyModal();
+  });
+
+  document.getElementById('pk-save-btn').onclick = () => {
+    const nameInput = document.getElementById('pk-name');
+    const userInput = document.getElementById('pk-user');
+    const passInput = document.getElementById('pk-pass');
+    const user = userInput.value.trim();
+    const pass = passInput.value;
+    const name = nameInput.value.trim() || user;
+
+    const missing = [];
+    if (!user) missing.push(userInput);
+    if (!pass) missing.push(passInput);
+    if (missing.length) {
+      showPkFormError('Bitte Benutzername und Passwort ausfüllen.', missing);
+      missing[0].focus();
+      return;
+    }
+
+    const newKey = { id: Date.now().toString(), name, username: user, password: pass, url: wv.getURL ? wv.getURL() : BASE };
+    passkeys.push(newKey);
+    if (!saveKeys(passkeys)) {
+      passkeys.pop(); // Speichern fehlgeschlagen — nicht so tun, als wäre der Key vorhanden
+      showPkFormError('Speichern fehlgeschlagen. Bitte erneut versuchen.', []);
+      return;
+    }
+    closePasskeyModal();
+  };
+
+  function renderKeyList() {
+    const list = document.getElementById('pk-list');
+    if (!passkeys.length) {
+      list.innerHTML = '<div class="pk-empty">Noch keine Passkeys gespeichert.</div>';
+      return;
+    }
+    list.innerHTML = passkeys.map(k => `
+      <div class="pk-item" data-id="${k.id}">
+        <div class="pk-item-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+          </svg>
+        </div>
+        <div class="pk-item-info">
+          <div class="pk-item-name">${esc(k.name)}</div>
+          <div class="pk-item-user">${esc(k.username)}</div>
+        </div>
+        <button class="pk-item-del" data-id="${k.id}" title="Löschen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>
+          </svg>
+        </button>
+      </div>
+    `).join('');
+    list.querySelectorAll('.pk-item').forEach(el => {
+      el.addEventListener('click', e => {
+        if (e.target.closest('.pk-item-del')) return;
+        const key = passkeys.find(k => k.id === el.dataset.id);
+        if (key) { fillCredentials(key); closePasskeyModal(); }
+      });
+    });
+    list.querySelectorAll('.pk-item-del').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        passkeys = passkeys.filter(k => k.id !== btn.dataset.id);
+        saveKeys(passkeys);
+        renderKeyList();
+      });
+    });
+  }
+
+  function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+</script>
+</body>
+</html>

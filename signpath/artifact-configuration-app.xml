@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- In SignPath als Artifact Configuration "app" anlegen.
+     Signiert alle Programmdateien des Electron-Builds (EXE + DLL),
+     denn Smart App Control prüft auch geladene DLLs. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file-set>
+      <include path="**/*.exe" />
+      <include path="**/*.dll" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
